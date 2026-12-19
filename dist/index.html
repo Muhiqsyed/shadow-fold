@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shadow Fold | Courtyard layout comparison</title>
+<style>
+:root{color-scheme:light;--paper:#f7f5ee;--ink:#242820;--muted:#545e50;--line:#c6cbbd;--a:#26584b;--b:#86452c;--white:#fffef9}
+*{box-sizing:border-box} body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif} main{max-width:1070px;margin:auto;padding:22px 24px 46px}h1,h2,p{margin:0}h1{font:normal clamp(38px,6vw,64px)/1 Georgia,serif;letter-spacing:-.03em}h2{font:normal 28px/1.1 Georgia,serif}.intro{padding:19px 0 21px;border-bottom:2px solid var(--ink)}.intro p{max-width:630px;margin-top:10px}.eyebrow{font-size:.8rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.workbench{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,330px);gap:24px;margin-top:22px}.mapbox{border:1px solid var(--line);background:var(--white);padding:13px}.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:9px}button{font:inherit;min-height:42px;border:1px solid var(--line);padding:6px 11px;color:var(--ink);background:var(--white);border-radius:3px;cursor:pointer}button:hover{border-color:var(--ink)}button[aria-pressed=true],.primary{background:#273e32;color:white;border-color:#273e32}button:disabled{opacity:.55;cursor:not-allowed} button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #215c8a;outline-offset:2px}
+#plot{width:100%;height:auto;display:block;background:#fcfbf5;border:1px solid var(--line);margin:0 0 8px}.legend{display:flex;flex-wrap:wrap;gap:5px 16px;margin-top:8px;font-size:.87rem}.swatch{display:inline-block;width:15px;height:9px;margin-right:5px;vertical-align:1px}.a{background:#65a293;border:1px solid var(--a)}.b{background:#d38c6d;border:1px dashed var(--b)}.tip,.fine{font-size:.86rem;color:var(--muted)}.tip{min-height:2.5em}
+form h2{margin:0 0 10px}fieldset{border:1px solid var(--line);padding:9px 12px 13px;min-width:0;margin:0 0 10px;background:var(--white)}legend{padding:0 5px;font-weight:650}fieldset:first-of-type legend{color:var(--a)}fieldset:nth-of-type(2) legend{color:var(--b)}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 9px}label{font-size:.86rem}input,select{width:100%;margin-top:3px;background:white;color:var(--ink);border:1px solid #a9b2a5;border-radius:2px;padding:5px 7px;min-height:37px;font:inherit;font-size:1rem}.formactions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.formactions button{font-size:.9rem}#error{color:#91291e;font-size:.86rem;margin-top:8px}#error:empty{display:none}
+.results{margin-top:22px;padding-top:16px;border-top:2px solid var(--ink)}.results h2{margin-bottom:4px}.report{margin-top:9px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.report article{padding:9px 12px;border:1px solid var(--line);background:var(--white)}.report article.current{border:2px solid var(--a);padding:8px 11px}.report h3{margin:0 0 4px;font-size:1rem}.report small{display:block;font-size:.83rem;line-height:1.4}.report small+small{margin-top:4px}.footrow{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:12px}.footrow p{flex:1;min-width:200px}footer{margin-top:20px;border-top:1px solid var(--line);padding-top:10px}
+@media(max-width:720px){main{padding:14px 12px 28px}.workbench{grid-template-columns:minmax(0,1fr);gap:15px}.mapbox{padding:9px}.report{grid-template-columns:1fr}.intro{padding:10px 0 14px}.plot-tools{gap:5px}.tools button{font-size:.88rem;padding:5px 8px}}
+</style></head>
+<body><main>
+<header class="intro"><p class="eyebrow">Courtyard study · 01</p><h1>Shadow Fold</h1><p>Compare two screen layouts before marking out a courtyard. See which seats fall in shade as the light changes.</p></header>
+<section class="workbench" aria-label="Layout workspace">
+<div class="mapbox">
+<div class="tools" id="presets" aria-label="Light presets"></div>
+<svg id="plot" viewBox="0 0 480 360" role="img" aria-label="Grid showing both screen layouts, projected shade and three target points"></svg>
+<div class="legend"><span><i class="swatch a"></i>A · existing</span><span><i class="swatch b"></i>B · alternative</span><span>Dark lines = screens · circles = seat positions</span></div>
+<p id="light-note" class="tip"></p>
+</div>
+<form id="layout" novalidate><h2>Screen positions</h2><p class="fine">Grid origin is the lower-left corner. Set each screen’s two ends in metres.</p>
+<div id="controls"></div>
+<div class="formactions"><button class="primary" type="submit">Compare layouts</button><button type="button" id="reset">Reset sample</button></div>
+<p id="error" role="alert"></p>
+</form>
+</section>
+<section class="results" aria-labelledby="result-title"><h2 id="result-title">Seat coverage</h2><p id="decision" aria-live="polite"></p><div id="report" class="report"></div>
+<div class="footrow"><button type="button" id="export">Download coverage CSV</button><p id="download-status" class="fine" role="status">The file records both layouts, all three light presets and each seat’s result.</p></div></section>
+<footer class="fine">Fictional courtyard. Flat ground, opaque screens and fixed light angles only. This is a comparison tool, not a sun forecast or a construction plan. AI-assisted demo.</footer>
+</main>
+<script id="shadow-core">
+'use strict';
+const EPS=1e-8;
+const sample={
+  a:{x1:7,y1:1,x2:7,y2:7,h:2},
+  b:{x1:2,y1:0.5,x2:6,y2:6.5,h:2}
+};
+const fields=[
+  ['x1','Start X (m)',0,10],['y1','Start Y (m)',0,8],
+  ['x2','End X (m)',0,10],['y2','End Y (m)',0,8],
+  ['h','Height (m)',0.2,5]
+];
+const presets=[
+  {id:'east',label:'East light',elevation:45,azimuth:90,from:'east'},
+  {id:'south',label:'South light',elevation:60,azimuth:180,from:'south'},
+  {id:'west',label:'West light',elevation:30,azimuth:270,from:'west'}
+];
+const targets=[
+  {id:1,name:'Bench',x:5.5,y:2.2},
+  {id:2,name:'Round table',x:4.2,y:4.2},
+  {id:3,name:'Reading chair',x:5.8,y:6.2}
+];
+function validate(input) {
+  const result={};
+  for(const [key,label,min,max] of fields){
+    const value=input[key];
+    const n=typeof value==='number'?value:typeof value==='string'&&value.trim()?Number(value):NaN;
+    if(!Number.isFinite(n)||n<min||n>max)throw Error(label+' must be between '+min+' and '+max+'.');
+    result[key]=n;
+  }
+  if(Math.hypot(result.x1-result.x2,result.y1-result.y2)<.25-EPS)throw Error('The screen ends must be at least 0.25 m apart.');
+  return result;
+}
+function project(screen,light){
+  const {x1,y1,x2,y2,h}=validate(screen);
+  if(!Number.isFinite(light.elevation)||light.elevation<5||light.elevation>90||!Number.isFinite(light.azimuth))throw Error('Use a finite light direction and elevation between 5° and 90°.');
+  const length=light.elevation===90?0:h/Math.tan(light.elevation*Math.PI/180);
+  const angle=light.azimuth*Math.PI/180;
+  const dx=-length*Math.sin(angle),dy=-length*Math.cos(angle);
+  return [[x1,y1],[x2,y2],[x2+dx,y2+dy],[x1+dx,y1+dy]];
+}
+function shaded(poly,{x,y}){
+  const [a,b,,d]=poly, sx=b[0]-a[0], sy=b[1]-a[1], dx=d[0]-a[0], dy=d[1]-a[1];
+  const det=sx*dy-sy*dx;
+  if(Math.abs(det)<=EPS)return false;
+  const px=x-a[0],py=y-a[1];
+  const u=(px*dy-py*dx)/det, v=(sx*py-sy*px)/det;
+  return u>=-EPS&&u<=1+EPS&&v>=-EPS&&v<=1+EPS;
+}
+function evaluate(layouts,lights=presets,points=targets){
+  return lights.map(light=>{
+    const a=project(layouts.a,light), b=project(layouts.b,light);
+    return {light,a,b,points:points.map(point=>({...point,a:shaded(a,point),b:shaded(b,point)}))};
+  });
+}
+function summarize(rows){
+  const scores=rows.map(row=>({a:row.points.filter(p=>p.a).length,b:row.points.filter(p=>p.b).length}));
+  const total=k=>scores.reduce((n,r)=>n+r[k],0), min=k=>Math.min(...scores.map(r=>r[k]));
+  const paired=rows.reduce((n,r)=>n+r.points.length,0);
+  return {a:total('a'),b:total('b'),minA:min('a'),minB:min('b'),paired};
+}
+function csv(layouts, rows=evaluate(layouts)){
+  const values=[['Light','Light from degrees (N=0 E=90)','Elevation degrees','Layout','Seat','Seat X m','Seat Y m','Result','Start X m','Start Y m','End X m','End Y m','Height m']];
+  for(const row of rows)for(const k of ['a','b'])for(const p of row.points){
+    const s=layouts[k],l=row.light;
+    values.push([l.label,l.azimuth,l.elevation,k.toUpperCase(),p.name,p.x,p.y,p[k]?'Shade':'Open',s.x1,s.y1,s.x2,s.y2,s.h]);
+  }
+  return values.map(line=>line.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n')+'\r\n';
+}
+</script>
+<script id="shadow-ui">
+'use strict';
+const $=id=>document.getElementById(id);
+let layouts=structuredClone(sample), active=0;
+const ns='http://www.w3.org/2000/svg';
+function svg(tag,attrs,value){
+  const el=document.createElementNS(ns,tag);
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+  if(value!==undefined)el.textContent=value;
+  $('plot').append(el);return el;
+}
+const X=x=>40+40*x,Y=y=>333-40*y;
+function grid(){
+  $('plot').replaceChildren();
+  svg('title',{},'Courtyard site plan');
+  svg('rect',{x:40,y:13,width:400,height:320,fill:'#fafaf1',stroke:'#b5bcab'});
+  for(let i=0;i<=10;i++){
+    svg('line',{x1:X(i),x2:X(i),y1:Y(0),y2:Y(8),stroke:'#dfe3d8'});
+    svg('text',{x:X(i),y:352,'text-anchor':'middle','font-size':'12',fill:'#52594e'},i);
+  }
+  for(let i=0;i<=8;i++){
+    svg('line',{x1:X(0),x2:X(10),y1:Y(i),y2:Y(i),stroke:'#dfe3d8'});
+    svg('text',{x:27,y:Y(i)+4,'text-anchor':'end','font-size':'12',fill:'#52594e'},i);
+  }
+}
+function path(row,key){
+  const color=key==='a'?'#26584b':'#86452c';
+  const fill=key==='a'?'#65a293':'#d38c6d';
+  const poly=row[key], [[x1,y1],[x2,y2]]=poly;
+  const vertices=poly.map(([x,y])=>X(x)+','+Y(y)).join(' ');
+  svg('polygon',{points:vertices,fill,'fill-opacity':'.30',stroke:color,'stroke-width':'1.4','stroke-dasharray':key==='b'?'5 4':''});
+  svg('line',{x1:X(x1),y1:Y(y1),x2:X(x2),y2:Y(y2),stroke:color,'stroke-width':'4','stroke-dasharray':key==='b'?'7 4':''});
+}
+function render(){
+  const rows=evaluate(layouts), row=rows[active],s=summarize(rows);
+  const buttons=[...$('presets').children];
+  buttons.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===active)));
+  grid();
+  // Clip shade and screen marks to the 10 m by 8 m courtyard.
+  const clip=svg('clipPath',{id:'yardclip'}), clipRect=document.createElementNS(ns,'rect');
+  for(const [k,v] of Object.entries({x:40,y:13,width:400,height:320}))clipRect.setAttribute(k,v);
+  clip.append(clipRect);
+  const before=$('plot').children.length;
+  path(row,'a');path(row,'b');
+  [...$('plot').children].slice(before).forEach(el=>el.setAttribute('clip-path','url(#yardclip)'));
+  for(const p of row.points){
+    svg('circle',{cx:X(p.x),cy:Y(p.y),r:11,fill:p.a||p.b?'#283d32':'#fffef9',stroke:'#283d32','stroke-width':'1.8'})
+      .append(Object.assign(document.createElementNS(ns,'title'),{textContent:p.name+': '+(p.a?'A shaded':'A open')+', '+(p.b?'B shaded':'B open')}));
+    svg('text',{x:X(p.x),y:Y(p.y)+4,'text-anchor':'middle','font-size':'12','font-weight':'700',fill:p.a||p.b?'white':'#283d32','pointer-events':'none'},p.id);
+  }
+  const {light}=row;
+  $('light-note').textContent=light.label+' at '+light.elevation+'°. Shade falls away from the '+light.from+'.  1 Bench · 2 Round table · 3 Reading chair.';
+  const verdict=s.a===s.b?'Both layouts cover '+s.a+' of '+s.paired+' seat–light combinations.':(s.a>s.b?'Layout A':'Layout B')+' covers '+Math.max(s.a,s.b)+' of '+s.paired+' seat–light combinations, compared with '+Math.min(s.a,s.b)+' for the other layout.';
+  $('decision').textContent=verdict+' Least-covered preset: A '+s.minA+' of '+targets.length+' seats; B '+s.minB+' of '+targets.length+'.';
+  $('report').replaceChildren(...rows.map((entry,i)=>{
+    const article=document.createElement('article');
+    if(active===i)article.className='current';
+    const title=document.createElement('h3');title.textContent=entry.light.label;article.append(title);
+    for(const k of ['a','b']){
+      const shadedSeats=entry.points.filter(p=>p[k]).map(p=>p.name);
+      const line=document.createElement('small');
+      line.textContent=k.toUpperCase()+': '+shadedSeats.length+'/'+targets.length+' · '+(shadedSeats.join(', ')||'All seats open');
+      article.append(line);
+    }
+    return article;
+  }));
+}
+function fill(){
+  for(const k of ['a','b'])for(const [key] of fields)$(k+key).value=layouts[k][key];
+}
+for(const k of ['a','b']){
+  const f=document.createElement('fieldset'), l=document.createElement('legend'), wrap=document.createElement('div');
+  l.textContent=k==='a'?'A · existing':'B · alternative';wrap.className='fields';
+  for(const [key,name,min,max] of fields){
+    const label=document.createElement('label'), input=document.createElement('input');
+    input.type='number';input.min=min;input.max=max;input.step='any';input.required=true;input.id=k+key;
+    label.htmlFor=input.id;label.append(name,input);wrap.append(label);
+  }
+  f.append(l,wrap);$('controls').append(f);
+}
+presets.forEach((p,i)=>{
+  const button=document.createElement('button');button.type='button';button.textContent=p.label;
+  button.addEventListener('click',()=>{active=i;render()});$('presets').append(button);
+});
+function savedState(valid){$('export').disabled=!valid;}
+$('layout').addEventListener('input',()=>{
+  $('error').textContent='';
+  $('download-status').textContent='Edit pending. Compare layouts to apply changes before downloading.';
+  savedState(false);
+});
+$('layout').addEventListener('submit',event=>{
+  event.preventDefault();
+  const next={};
+  for(const k of ['a','b']){
+    const raw=Object.fromEntries(fields.map(([key])=>[key,$(k+key).value]));
+    try{next[k]=validate(raw)}catch(error){
+      $('error').textContent='Layout '+k.toUpperCase()+': '+error.message;
+      $('download-status').textContent='The map still shows the last valid comparison.';
+      savedState(false);return;
+    }
+  }
+  layouts=next;$('error').textContent='';render();savedState(true);
+  $('download-status').textContent='Comparison updated. The CSV is ready.';
+});
+$('reset').addEventListener('click',()=>{
+  layouts=structuredClone(sample);active=0;$('error').textContent='';fill();render();savedState(true);
+  $('download-status').textContent='Sample layouts restored.';
+});
+$('export').addEventListener('click',()=>{
+  const url=URL.createObjectURL(new Blob([csv(layouts)],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download='shadow-fold-coverage.csv';
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $('download-status').textContent='Coverage CSV prepared with 18 seat results.';
+});
+fill();render();
+</script></body></html>
